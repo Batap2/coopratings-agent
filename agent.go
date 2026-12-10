@@ -133,7 +133,15 @@ func (a *agent) tick() {
 	cands, _ := a.det.scan()
 	for _, c := range cands {
 		if _, ok := a.st.Verdicts[c.Key]; !ok {
-			a.st.Pending[c.Key] = pendingIdent{Cand: apiCandidate{Key: c.Key, SteamAppID: c.SteamAppID, Names: c.Names, Platforms: c.Platforms}, Path: c.Path}
+			cand := apiCandidate{Key: c.Key, SteamAppID: c.SteamAppID, Names: c.Names, Platforms: c.Platforms}
+			// Steam's cache is read once per exe, not at every tick while the
+			// server cannot be reached.
+			if p, queued := a.st.Pending[c.Key]; queued && p.Cand.SteamAppID == c.SteamAppID {
+				cand.SteamDLC = p.Cand.SteamDLC
+			} else if c.Source == "steam" {
+				cand.SteamDLC = steamLaunchDLC(c.SteamAppID, c.Path)
+			}
+			a.st.Pending[c.Key] = pendingIdent{Cand: cand, Path: c.Path}
 		}
 	}
 	a.identify(now)

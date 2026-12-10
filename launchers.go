@@ -101,13 +101,19 @@ var (
 	acfKeyRe  = regexp.MustCompile(`"(appid|installdir|name)"\s+"([^"]*)"`)
 )
 
-func steamGames() []libraryGame {
+// steamPath returns Steam's install folder, or "".
+func steamPath() string {
 	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Valve\Steam`, registry.QUERY_VALUE)
 	if err != nil {
-		return nil
+		return ""
 	}
-	steamPath, _, _ := k.GetStringValue("SteamPath")
-	k.Close()
+	defer k.Close()
+	p, _, _ := k.GetStringValue("SteamPath")
+	return p
+}
+
+func steamGames() []libraryGame {
+	steamPath := steamPath()
 	if steamPath == "" {
 		return nil
 	}

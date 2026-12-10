@@ -115,6 +115,7 @@ func (a *apiClient) login(login, password string) (token, username string, err e
 type apiCandidate struct {
 	Key        string   `json:"key"`
 	SteamAppID int      `json:"steamAppId,omitempty"`
+	SteamDLC   int      `json:"steamDlcAppId,omitempty"` // DLC tied to the exe by Steam's launch options (steamlaunch.go)
 	Names      []string `json:"names"`
 	Platforms  []string `json:"platforms,omitempty"`
 }
