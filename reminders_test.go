@@ -164,7 +164,7 @@ func TestGamesToRateAfterAWeek(t *testing.T) {
 		t.Fatalf("une semaine après : %v, attendu [Jeu 6 Jeu 9]", got)
 	}
 
-	// "Ne plus me rappeler" from the rating window.
+	// "Ne plus me rappeler" from a notification or the rating page.
 	postInbox(inboxMsg{Type: "mute", ItemID: 6})
 	a.handleInbox(later)
 	if got := toRate(); len(got) != 1 || got[0] != "Jeu 9" {
