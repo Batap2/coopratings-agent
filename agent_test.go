@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestCleanName(t *testing.T) {
@@ -136,5 +137,21 @@ func TestFormatDuration(t *testing.T) {
 func TestPidFromInstance(t *testing.T) {
 	if pidFromInstance("pid_1234_luid_0x00000000_0x0000D1C5_phys_0_eng_0_engtype_3D") != 1234 {
 		t.Error("pid mal lu")
+	}
+}
+
+// The library list is reread for a program started after it was read (a game
+// launched right after its install), not for one started before.
+func TestLibrariesReloadIfOlder(t *testing.T) {
+	read := time.Now()
+	l := libraries{loadedAt: read}
+	if l.reloadIfOlder(read.Add(-time.Minute)) || l.loadedAt != read {
+		t.Fatal("programme lancé avant la lecture : la liste ne doit pas être relue")
+	}
+	if !l.reloadIfOlder(read.Add(time.Millisecond)) || !l.loadedAt.After(read) {
+		t.Fatal("programme lancé après la lecture : la liste doit être relue")
+	}
+	if l.reloadIfOlder(read.Add(time.Millisecond)) {
+		t.Fatal("une seule relecture par programme")
 	}
 }

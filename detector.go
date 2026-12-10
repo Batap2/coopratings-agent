@@ -152,6 +152,18 @@ func (d *detector) scan() ([]candidate, []procReport) {
 		lib := d.libs.match(p.Path)
 		fp := inspectExe(p.Path)
 		discName, withFolder := d.disc.match(p.Path)
+		discOK := discName != "" && (withFolder || gpu[pid] >= 2)
+		if gpu[pid] >= gpuGameThreshold {
+			d.gpuStreak[lower]++
+		} else {
+			d.gpuStreak[lower] = 0
+		}
+		seenStreak[lower] = true
+		gpuOnly := d.gpuStreak[lower] >= gpuStreakNeeded && !fp.Electron
+		// A game installed a moment ago is not in the library list yet.
+		if lib == nil && (fp.isGame() || discOK || gpuOnly) && d.libs.reloadIfOlder(p.Started) {
+			lib = d.libs.match(p.Path)
+		}
 		var signals []string
 		source := ""
 		if lib != nil {
@@ -174,19 +186,12 @@ func (d *detector) scan() ([]candidate, []procReport) {
 				source = "empreinte"
 			}
 		}
-		if discName != "" && (withFolder || gpu[pid] >= 2) {
+		if discOK {
 			signals = append(signals, "liste Discord : "+discName)
 			if source == "" {
 				source = "discord"
 			}
 		}
-		if gpu[pid] >= gpuGameThreshold {
-			d.gpuStreak[lower]++
-		} else {
-			d.gpuStreak[lower] = 0
-		}
-		seenStreak[lower] = true
-		gpuOnly := d.gpuStreak[lower] >= gpuStreakNeeded && !fp.Electron
 		if len(signals) == 0 && gpuOnly {
 			signals = append(signals, "carte graphique 3D soutenue")
 			source = "gpu"

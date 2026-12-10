@@ -38,6 +38,22 @@ func (l *libraries) refresh() {
 	if time.Since(l.loadedAt) < 10*time.Minute && l.loadedAt.After(time.Time{}) {
 		return
 	}
+	l.load()
+}
+
+// reloadIfOlder reloads the libraries if they were read before t (a
+// program's start) and reports whether it did. Steam starts a game seconds
+// after installing it: with a list read up to 10 minutes earlier, the game
+// would be identified by its name alone (To the Moon got a homonym that way).
+func (l *libraries) reloadIfOlder(t time.Time) bool {
+	if !t.After(l.loadedAt) {
+		return false
+	}
+	l.load()
+	return true
+}
+
+func (l *libraries) load() {
 	var g []libraryGame
 	g = append(g, steamGames()...)
 	g = append(g, epicGames()...)
