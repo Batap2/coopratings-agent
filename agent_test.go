@@ -142,16 +142,20 @@ func TestPidFromInstance(t *testing.T) {
 
 // The library list is reread for a program started after it was read (a game
 // launched right after its install), not for one started before.
+// Start times stay in the past, like a real program's: without launchers (CI)
+// the reread takes under a millisecond, so a start just after the read
+// could still be ahead of the reread and trigger another one.
 func TestLibrariesReloadIfOlder(t *testing.T) {
-	read := time.Now()
+	read := time.Now().Add(-time.Hour)
 	l := libraries{loadedAt: read}
 	if l.reloadIfOlder(read.Add(-time.Minute)) || l.loadedAt != read {
 		t.Fatal("programme lancé avant la lecture : la liste ne doit pas être relue")
 	}
-	if !l.reloadIfOlder(read.Add(time.Millisecond)) || !l.loadedAt.After(read) {
+	started := read.Add(time.Minute)
+	if !l.reloadIfOlder(started) || !l.loadedAt.After(read) {
 		t.Fatal("programme lancé après la lecture : la liste doit être relue")
 	}
-	if l.reloadIfOlder(read.Add(time.Millisecond)) {
+	if l.reloadIfOlder(started) {
 		t.Fatal("une seule relecture par programme")
 	}
 }
