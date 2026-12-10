@@ -9,8 +9,10 @@ package main
 // becomes "to rate": no notification, but the icon goes to the taskbar with
 // its "!" badge, like for a game to identify (taskbar.go), and the tray menu
 // and the app window list it. It leaves the list once rated (here or on the
-// site), muted ("Ne plus me rappeler pour ce jeu"), removed from the list,
-// or played again (the week then starts over).
+// site), set aside ("Ne pas noter": forgotten until its next session, after
+// which it is offered again like any unrated game), muted ("Ne plus me
+// rappeler": never again, the site knows it), removed from the list, or
+// played again (the week then starts over).
 
 import (
 	"errors"

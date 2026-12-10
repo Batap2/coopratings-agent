@@ -316,6 +316,11 @@ func rateCall(api *apiClient, itemID int, method string, args []json.RawMessage)
 		muteGame(itemID)
 		log.Printf("rappels coupés pour le jeu %d (depuis la fenêtre de note)", itemID)
 		return true, nil
+	case "skip":
+		if err := postInbox(inboxMsg{Type: "skip", ItemID: itemID}); err != nil {
+			return nil, err
+		}
+		return true, nil
 	case "rate":
 		if len(args) < 2 {
 			break

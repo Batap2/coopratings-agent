@@ -393,7 +393,9 @@ function viewRate(d, ctx = STANDALONE) {
         <div class="lbl"><span>Statut</span></div>
         <div class="track seg" id="seg">${Object.entries(KINDS).map(([k, l]) => `<button data-k="${k}" tabindex="-1">${l}</button>`).join('')}</div>
         <div class="error" id="err" style="margin:16px 0 0"></div>
-        <button class="btn primary full" id="save" style="margin-top:22px">Enregistrer</button>
+        ${d.late
+            ? `<div class="grid" style="margin-top:22px"><button class="btn" id="skip" title="Retirer ce jeu des jeux à noter : il ne reviendra que si vous y rejouez">Ne pas noter</button><button class="btn primary" id="save">Enregistrer</button></div>`
+            : '<button class="btn primary full" id="save" style="margin-top:22px">Enregistrer</button>'}
         <div class="foot"><span class="link" id="later">Plus tard</span>${d.late ? ' · <span class="link" id="mute">Ne plus me rappeler</span>' : ''} · <span class="link" id="open">Commenter dans le tableur</span></div>`);
     const save = $('#save'), err = $('#err');
     function paint() {
@@ -442,6 +444,9 @@ function viewRate(d, ctx = STANDALONE) {
     save.onclick = submit;
     $('#later').onclick = ctx.back;
     if (d.late) $('#mute').onclick = async () => { await ctx.call('mute'); ctx.done(); };
+    if (d.late) $('#skip').onclick = async () => {
+        try { await ctx.call('skip'); ctx.done(); } catch (x) { err.textContent = x.message; err.classList.add('on'); }
+    };
     $('#open').onclick = () => { go('openURL', g.url); ctx.back(); };
     paint();
 }

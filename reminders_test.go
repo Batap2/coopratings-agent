@@ -172,6 +172,41 @@ func TestGamesToRateAfterAWeek(t *testing.T) {
 	}
 }
 
+// "Ne pas noter" takes a game off the list without muting it: nothing more
+// until it is played again, then the usual cycle (notification, a week).
+func TestSkipRating(t *testing.T) {
+	var calls int
+	a := reminderAgent(t, &calls)
+	shown := recordToasts(t)
+	now := time.Date(2026, 12, 10, 15, 0, 0, 0, time.Local)
+	a.st.Rate[5] = &rateReminder{Title: "jeu 5", Played: dayOf(now.AddDate(0, 0, -8)), Notified: dayOf(now.AddDate(0, 0, -8))}
+	a.checkRatings(now)
+	if got := a.st.toRate(); len(got) != 1 {
+		t.Fatalf("à noter : %v, attendu [Jeu 5]", got)
+	}
+
+	postInbox(inboxMsg{Type: "skip", ItemID: 5})
+	a.handleInbox(now)
+	if len(a.st.toRate()) != 0 || a.st.Rate[5] != nil || a.st.Muted[5] || len(a.st.PendingMutes) != 0 {
+		t.Fatalf("après « Ne pas noter » : à noter %v, muet %v, en attente %v", a.st.toRate(), a.st.Muted, a.st.PendingMutes)
+	}
+	a.checkRatings(now.AddDate(0, 0, 3))
+	if len(a.st.toRate()) != 0 {
+		t.Fatalf("revenu sans avoir été rejoué : %v", a.st.toRate())
+	}
+
+	// Played again: offered once more, then to rate a week later.
+	later := now.AddDate(0, 0, 5)
+	playAndSend(a, 5, later.Add(-time.Minute), later)
+	if len(*shown) != 1 {
+		t.Fatalf("notifications après la partie : %v, attendu 1", *shown)
+	}
+	a.checkRatings(later.AddDate(0, 0, 7))
+	if got := a.st.toRate(); len(got) != 1 || got[0].ItemID != 5 {
+		t.Fatalf("une semaine après la partie : %v, attendu [Jeu 5]", got)
+	}
+}
+
 // Server unreachable: the games wait and the check is tried again later.
 func TestGamesToRateWaitForServer(t *testing.T) {
 	a := testAgent(t)

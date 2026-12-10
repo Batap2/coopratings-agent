@@ -230,7 +230,7 @@ func uninstall() {
 // only one that modifies the state.
 
 type inboxMsg struct {
-	Type   string `json:"type"` // mute, rated, resolve, notgame, reload, logout, revoke, showlogin, quit
+	Type   string `json:"type"` // mute, rated, skip, resolve, notgame, reload, logout, revoke, showlogin, quit
 	ItemID int    `json:"itemId,omitempty"`
 	Key    string `json:"key,omitempty"`
 	Title  string `json:"title,omitempty"`

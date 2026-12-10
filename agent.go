@@ -509,6 +509,12 @@ func (a *agent) handleInbox(now time.Time) {
 		case "rated":
 			// Saved from the rating window: no longer to rate.
 			delete(a.st.Rate, m.ItemID)
+		case "skip":
+			// "Ne pas noter": forgotten until its next session (reminders.go).
+			if r := a.st.Rate[m.ItemID]; r != nil {
+				log.Printf("pas noté : %s", r.Title)
+			}
+			delete(a.st.Rate, m.ItemID)
 		case "resolve":
 			a.st.Verdicts[m.Key] = verdict{Verdict: "game", ItemID: m.ItemID, Title: m.Title, At: now}
 			delete(a.st.Unknown, m.Key)
