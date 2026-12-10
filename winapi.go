@@ -34,6 +34,8 @@ var (
 	procGetMonitorInfoW      = user32.NewProc("GetMonitorInfoW")
 	procGetWindowRect        = user32.NewProc("GetWindowRect")
 	procSetWindowPos         = user32.NewProc("SetWindowPos")
+	procGetForegroundWindow  = user32.NewProc("GetForegroundWindow")
+	procMonitorFromWindow    = user32.NewProc("MonitorFromWindow")
 )
 
 const asfwAny = ^uint32(0) // ASFW_ANY: any process
@@ -45,16 +47,69 @@ const (
 	processQueryLtd = windows.PROCESS_QUERY_LIMITED_INFORMATION
 )
 
-// Negative index, passed through a variable because a negative constant
+const (
+	wsCaption       = 0x00C00000
+	wsExTransparent = 0x00000020
+	wsExNoActivate  = 0x08000000
+)
+
+// Negative indexes, passed through a variable because a negative constant
 // cannot be converted to uintptr at compile time.
-var gwlExStyle int32 = -20
+var (
+	gwlExStyle int32 = -20
+	gwlStyle   int32 = -16
+)
 
 // winProc is a process with at least one visible top-level window.
 type winProc struct {
-	PID     uint32
-	Path    string
-	Titles  []string
-	Started time.Time
+	PID        uint32
+	Path       string
+	Titles     []string
+	Started    time.Time
+	Fullscreen bool // its window is in the foreground and covers a whole monitor
+}
+
+type monitorInfo struct {
+	Size          uint32
+	Monitor, Work windows.Rect
+	Flags         uint32
+}
+
+// foregroundFullscreen returns the PID of the program whose window is in the
+// foreground and covers its whole monitor without a title bar (fullscreen or
+// borderless window, as games run), or 0. Overlays (transparent,
+// non-activatable windows covering the screen) are never in the foreground
+// and are ruled out anyway.
+func foregroundFullscreen() uint32 {
+	h, _, _ := procGetForegroundWindow.Call()
+	if h == 0 {
+		return 0
+	}
+	if minimized, _, _ := procIsIconic.Call(h); minimized != 0 {
+		return 0
+	}
+	style, _, _ := procGetWindowLongPtrW.Call(h, uintptr(gwlStyle))
+	ex, _, _ := procGetWindowLongPtrW.Call(h, uintptr(gwlExStyle))
+	if style&wsCaption == wsCaption || ex&(wsExTransparent|wsExNoActivate) != 0 {
+		return 0
+	}
+	var r windows.Rect
+	if ok, _, _ := procGetWindowRect.Call(h, uintptr(unsafe.Pointer(&r))); ok == 0 {
+		return 0
+	}
+	mon, _, _ := procMonitorFromWindow.Call(h, 2) // MONITOR_DEFAULTTONEAREST
+	mi := monitorInfo{}
+	mi.Size = uint32(unsafe.Sizeof(mi))
+	if ok, _, _ := procGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi))); ok == 0 {
+		return 0
+	}
+	m := mi.Monitor
+	if r.Left > m.Left || r.Top > m.Top || r.Right < m.Right || r.Bottom < m.Bottom {
+		return 0
+	}
+	var pid uint32
+	windows.GetWindowThreadProcessId(windows.HWND(h), &pid)
+	return pid
 }
 
 func windowText(h windows.HWND) string {
@@ -116,6 +171,9 @@ func listWindowedProcesses() map[uint32]*winProc {
 	procs := enumProcs
 	enumProcs = nil
 	enumMu.Unlock()
+	if p := procs[foregroundFullscreen()]; p != nil {
+		p.Fullscreen = true
+	}
 
 	for pid, p := range procs {
 		h, err := windows.OpenProcess(processQueryLtd, false, pid)
@@ -224,11 +282,7 @@ func moveToCorner(hwnd windows.HWND, margin int32) {
 	var pt struct{ X, Y int32 }
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
 	mon, _, _ := procMonitorFromPoint.Call(uintptr(uint32(pt.X))|uintptr(uint32(pt.Y))<<32, 2) // MONITOR_DEFAULTTONEAREST
-	mi := struct {
-		Size          uint32
-		Monitor, Work windows.Rect
-		Flags         uint32
-	}{}
+	mi := monitorInfo{}
 	mi.Size = uint32(unsafe.Sizeof(mi))
 	if ok, _, _ := procGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi))); ok == 0 {
 		return

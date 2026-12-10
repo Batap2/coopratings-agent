@@ -157,11 +157,18 @@ var genericNames = map[string]bool{
 	"electron": true, "rpg maker": true, "bootstrappackagedgame": true, "content": true,
 	"desktop": true, "bureau": true, "downloads": true, "téléchargements": true, "games": true,
 	"jeux": true, "program files": true, "steamapps": true, "common": true, "rpg_rt": true,
+	// Engines and runtimes: their name is in the exe's version info or folder,
+	// never the game's ("RPG Maker 2000" would match the software on IGDB).
+	"data": true, "www": true, "system": true, "player": true, "nwjs": true, "easyrpg player": true,
+	"rgss player": true, "game player": true, "wolf rpg editor": true, "mkxp": true, "mkxp-z": true,
+	"löve": true, "monogame": true, "adobe air": true, "pygame": true, "python": true, "pythonw": true,
+	"java": true, "javaw": true, "java platform se binary": true, "openjdk platform binary": true,
+	"construct": true, "gdevelop": true, "kirikiri": true, "siglusengine": true, "hashlink": true,
 }
 
 func isGenericName(s string) bool {
 	n := strings.ToLower(strings.TrimSpace(s))
-	return len(n) < 2 || genericNames[n] || strings.Contains(n, "unreal engine") ||
+	return len(n) < 2 || genericNames[n] || strings.Contains(n, "unreal engine") || strings.HasPrefix(n, "rpg maker") ||
 		strings.HasPrefix(n, "microsoft") || strings.HasPrefix(n, "windows")
 }
 

@@ -5,12 +5,17 @@ package main
 //  1. Only processes with a visible window are considered, excluding the
 //     Windows folder and known software (browsers, Discord, OBS...).
 //  2. A program is a candidate if it has at least one signal:
-//       - it is installed in a game library (Steam, Epic, GOG...);
+//       - it is installed in a game library (Steam, Epic, GOG, itch.io...);
 //       - it is an emulator with a game loaded;
-//       - a game fingerprint sits next to its exe (engine, store, crack);
-//       - it is in the known-games list (Discord);
-//       - it keeps the GPU's 3D engine busy for several minutes in a row
-//         (not counted for Electron / CEF web apps).
+//       - a game fingerprint sits next to its exe (engine, store, crack,
+//         wrapper) or its exe imports a game API (DirectDraw, Direct3D 9...);
+//       - it is in the known-games list (Discord) or in Windows' own list
+//         of games (Game Bar);
+//       - it keeps the GPU's 3D engine busy, or stays fullscreen in the
+//         foreground, for several minutes in a row (not counted for
+//         Electron / CEF web apps). Once reached, this signal lasts as long
+//         as the process runs: a loading screen or an alt-tab does not end
+//         the session.
 //  3. The server then confirms that it is a game, and which one (agent.go).
 //
 // No signal means the program is ignored silently.
@@ -24,7 +29,7 @@ import (
 
 const (
 	gpuGameThreshold = 10.0 // % of the 3D engine, averaged over one scan
-	gpuStreakNeeded  = 3    // consecutive scans (~3 min) required for the GPU-only signal
+	gpuStreakNeeded  = 3    // consecutive scans (~3 min) required for the GPU-only and fullscreen signals
 )
 
 // excludedExe lists software that is never a game (lowercase exe name).
@@ -50,7 +55,12 @@ wallpaper32, wallpaper64, webwallpaper32, livelywpf, lively, rainmeter, soundpad
 msiafterburner, rtss, nvidia app, nvcontainer, nvidia overlay, amdrsserv, radeonsoftware,
 lghub, icue, steelseriesgg, razer synapse, 7zfm, winrar, qbittorrent, utorrent,
 obsidian, notion, figma, postman, insomnia, filezilla, putty, winscp, anydesk, teamviewer, parsecd,
-t3 code (beta), t3 code, claude, chatgpt, cursor`, ",") {
+t3 code (beta), t3 code, claude, chatgpt, cursor,
+mpv, mpvnet, mpc-qt, smplayer, kmplayer, kmplayer64x, gom, kodi, plex, plex htpc, plexamp, jellyfinmediaplayer,
+jellyfin media player, stremio, photos, microsoft.photos, imageglass, i_view32, i_view64, honeyview, nomacs, xnviewmp,
+scrcpy, ffplay, moonlight, rustdesk, geforcenow, shadow, vmware, vmplayer, virtualbox, virtualboxvm,
+launchbox, bigbox, emulationstation, es-de, pegasus-fe, retrobat,
+ds4windows, dsx, x360ce, joytokey, antimicrox, rewasd`, ",") {
 		if n = strings.TrimSpace(n); n != "" {
 			excludedExe[n+".exe"] = true
 		}
@@ -62,7 +72,7 @@ type candidate struct {
 	PID        uint32
 	Path       string
 	Started    time.Time
-	Source     string   // steam, epic, gog, xbox, ubisoft, emulateur, empreinte, discord, gpu
+	Source     string   // steam, epic, gog, xbox, ubisoft, itch, emulateur, empreinte, discord, windows, gpu, plein-ecran
 	Signals    []string // for the diagnostic report
 	SteamAppID int
 	Names      []string
@@ -81,11 +91,21 @@ type procReport struct {
 
 type detector struct {
 	libs      libraries
+	winGames  windowsGames
 	disc      *detectableList
 	gpu       *gpuSampler
 	gpuStreak map[string]int
+	fsStreak  map[string]int
+	latched   map[uint32]latch // processes that reached a GPU / fullscreen streak
 	self      string
 	windir    string
+}
+
+// latch keeps a streak signal for the rest of a process's life (key: its
+// exe, in case Windows reuses the PID for another program).
+type latch struct {
+	key    string
+	signal string
 }
 
 func newDetector() *detector {
@@ -93,13 +113,48 @@ func newDetector() *detector {
 		disc:      loadDetectable(),
 		gpu:       newGPUSampler(),
 		gpuStreak: map[string]int{},
+		fsStreak:  map[string]int{},
+		latched:   map[uint32]latch{},
 		self:      strings.ToLower(currentExe()),
 		windir:    strings.ToLower(filepath.Clean(os.Getenv("WINDIR"))) + `\`,
 	}
 }
 
+// streakSignal counts the scans in a row with sustained 3D or a foreground
+// fullscreen window. At gpuStreakNeeded, the signal is latched to the
+// process: a loading screen or an alt-tab no longer ends the session.
+func (d *detector) streakSignal(key string, pid uint32, gpu float64, fullscreen, electron bool) string {
+	bump := func(m map[string]int, on bool) {
+		if on {
+			m[key]++
+		} else {
+			m[key] = 0
+		}
+	}
+	bump(d.gpuStreak, gpu >= gpuGameThreshold)
+	bump(d.fsStreak, fullscreen)
+	if l, ok := d.latched[pid]; ok && l.key == key {
+		return l.signal
+	}
+	if electron {
+		return ""
+	}
+	s := ""
+	switch {
+	case d.gpuStreak[key] >= gpuStreakNeeded:
+		s = "carte graphique 3D soutenue"
+	case d.fsStreak[key] >= gpuStreakNeeded:
+		s = "plein écran au premier plan"
+	default:
+		return ""
+	}
+	d.latched[pid] = latch{key: key, signal: s}
+	return s
+}
+
 func (d *detector) scan() ([]candidate, []procReport) {
 	d.libs.refresh()
+	d.winGames.refresh()
 	gpu := d.gpu.sample()
 	running := steamRunningAppID()
 	procs := listWindowedProcesses()
@@ -153,16 +208,16 @@ func (d *detector) scan() ([]candidate, []procReport) {
 		fp := inspectExe(p.Path)
 		discName, withFolder := d.disc.match(p.Path)
 		discOK := discName != "" && (withFolder || gpu[pid] >= 2)
-		if gpu[pid] >= gpuGameThreshold {
-			d.gpuStreak[lower]++
-		} else {
-			d.gpuStreak[lower] = 0
-		}
+		winGame := d.winGames.has(p.Path)
 		seenStreak[lower] = true
-		gpuOnly := d.gpuStreak[lower] >= gpuStreakNeeded && !fp.Electron
+		streak := d.streakSignal(lower, pid, gpu[pid], p.Fullscreen, fp.Electron)
 		// A game installed a moment ago is not in the library list yet.
-		if lib == nil && (fp.isGame() || discOK || gpuOnly) && d.libs.reloadIfOlder(p.Started) {
+		if lib == nil && (fp.isGame() || discOK || winGame || streak != "") && d.libs.reloadIfOlder(p.Started) {
 			lib = d.libs.match(p.Path)
+		}
+		// Installed by the itch.io app: its receipt gives the exact title.
+		if lib == nil && fp.ItchTitle != "" {
+			lib = &libraryGame{Launcher: "itch", Dir: normDir(fp.ItchDir), Name: fp.ItchTitle}
 		}
 		var signals []string
 		source := ""
@@ -173,7 +228,7 @@ func (d *detector) scan() ([]candidate, []procReport) {
 				signals = append(signals, "Steam : en cours")
 			}
 		}
-		if fp.isGame() {
+		if fp.Engine != "" || len(fp.Markers) > 0 {
 			s := "empreinte"
 			if fp.Engine != "" {
 				s += " " + fp.Engine
@@ -182,9 +237,12 @@ func (d *detector) scan() ([]candidate, []procReport) {
 				s += " (" + strings.Join(fp.Markers, ", ") + ")"
 			}
 			signals = append(signals, s)
-			if source == "" {
-				source = "empreinte"
-			}
+		}
+		if len(fp.APIs) > 0 {
+			signals = append(signals, "API de jeu : "+strings.Join(fp.APIs, ", "))
+		}
+		if fp.isGame() && source == "" {
+			source = "empreinte"
 		}
 		if discOK {
 			signals = append(signals, "liste Discord : "+discName)
@@ -192,15 +250,27 @@ func (d *detector) scan() ([]candidate, []procReport) {
 				source = "discord"
 			}
 		}
-		if len(signals) == 0 && gpuOnly {
-			signals = append(signals, "carte graphique 3D soutenue")
+		if winGame {
+			signals = append(signals, "jeu reconnu par Windows (Game Bar)")
+			if source == "" {
+				source = "windows"
+			}
+		}
+		if len(signals) == 0 && streak != "" {
+			signals = append(signals, streak)
 			source = "gpu"
+			if strings.HasPrefix(streak, "plein écran") {
+				source = "plein-ecran"
+			}
 		}
 		rep.Signals = signals
 		if len(signals) == 0 {
 			rep.Decision = "pas un jeu"
-			if d.gpuStreak[lower] > 0 {
+			switch {
+			case d.gpuStreak[lower] > 0:
 				rep.Decision = "à surveiller (3D depuis " + itoa(d.gpuStreak[lower]) + " min)"
+			case d.fsStreak[lower] > 0:
+				rep.Decision = "à surveiller (plein écran depuis " + itoa(d.fsStreak[lower]) + " min)"
 			}
 			reports = append(reports, rep)
 			continue
@@ -241,6 +311,12 @@ func (d *detector) scan() ([]candidate, []procReport) {
 	for k := range d.gpuStreak {
 		if !seenStreak[k] {
 			delete(d.gpuStreak, k)
+			delete(d.fsStreak, k)
+		}
+	}
+	for pid := range d.latched {
+		if procs[pid] == nil {
+			delete(d.latched, pid)
 		}
 	}
 	return cands, reports
