@@ -5,9 +5,11 @@ package main
 // upload finished ones and offer to rate the game (reminders.go).
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"strconv"
@@ -643,10 +645,60 @@ func setupLog() {
 	if st, err := os.Stat(path); err == nil && st.Size() > 1<<20 {
 		os.Rename(path, path+".old")
 	}
+	// Nothing older than 6 months is kept.
+	cutoff := time.Now().AddDate(0, -6, 0)
+	trimLog(path+".old", cutoff)
+	trimLog(path, cutoff)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return
 	}
 	log.SetOutput(f)
 	log.SetFlags(log.Ldate | log.Ltime)
+}
+
+// trimLog removes the lines dated before cutoff from the start of a log file
+// (lines are in time order; an undated line goes with the line above it), and
+// deletes the file when nothing is left. The file is rewritten in place, not
+// replaced: the main process may have it open while a window process starts.
+func trimLog(path string, cutoff time.Time) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	head := make([]byte, 19)
+	_, err = io.ReadFull(f, head)
+	f.Close()
+	if t, ok := logLineTime(head); err != nil || !ok || !t.Before(cutoff) {
+		return // nothing to remove: the file starts with a recent line
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	keep := 0 // offset of the first kept line
+	for keep < len(b) {
+		end := bytes.IndexByte(b[keep:], '\n')
+		if end < 0 {
+			end = len(b) - keep - 1
+		}
+		if t, ok := logLineTime(b[keep:]); ok && !t.Before(cutoff) {
+			break
+		}
+		keep += end + 1
+	}
+	if keep >= len(b) {
+		os.Remove(path)
+		return
+	}
+	os.WriteFile(path, b[keep:], 0o600)
+}
+
+// logLineTime reads the date at the start of a log line ("2006/01/02 15:04:05").
+func logLineTime(line []byte) (time.Time, bool) {
+	if len(line) < 19 {
+		return time.Time{}, false
+	}
+	t, err := time.ParseInLocation("2006/01/02 15:04:05", string(line[:19]), time.Local)
+	return t, err == nil
 }

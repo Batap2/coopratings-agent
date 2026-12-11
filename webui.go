@@ -19,6 +19,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -43,6 +45,40 @@ var (
 )
 
 type uiHandler func(method string, args []json.RawMessage) (any, error)
+
+// webviewArgs keeps the windows' Edge profile (webview2 folder) at about
+// 1 MB instead of 30 MB and more (measured on 2026-12-11):
+//
+//	--disable-component-update      no Edge components downloaded: ad-block
+//	                                lists (14 MB), speech recognition,
+//	                                certificate lists... useless to show the
+//	                                app's own page and game covers
+//	msSmartScreenProtection         no SmartScreen check, which sends the
+//	                                page's addresses to Microsoft
+//	PersistentHistograms            no usage statistics file (1.3 MB)
+//	--disable-gpu-shader-disk-cache no GPU caches on disk (4 MB)
+//	--disk-cache-size               covers cache capped at 5 MB
+//
+// WebView2 reads them from this environment variable (the webview2 library
+// has no option for them).
+const webviewArgs = "--disable-component-update --disable-features=msSmartScreenProtection,PersistentHistograms " +
+	"--disable-gpu-shader-disk-cache --disk-cache-size=5242880"
+
+// trimWebViewData deletes what Edge stored in the windows' profile before
+// webviewArgs (0.1.7 and earlier): downloaded components, GPU caches,
+// statistics and Edge's diagnostic logs. Missing paths cost nothing.
+func trimWebViewData() {
+	dir := filepath.Join(appFile("webview2"), "EBWebView")
+	for _, p := range []string{
+		"Subresource Filter", "Speech Recognition", "component_crx_cache", "PKIMetadata", "CertificateRevocation",
+		"TrustTokenKeyCommitments", "OriginTrials", "AutoLaunchProtocolsComponent", "SmartScreen", "hyphen-data",
+		"GPUPersistentCache", "ShaderCache", "BrowserMetrics", "BrowserMetrics-spare.pma",
+		`Default\GPUCache`, `Default\DawnWebGPUCache`, `Default\DawnGraphiteCache`,
+		`Default\settings_diagnostic.log`, `Default\favorites_diagnostic.log`,
+	} {
+		os.RemoveAll(filepath.Join(dir, p))
+	}
+}
 
 func buildUIHTML(view string, data any) string {
 	page, _ := uiFiles.ReadFile("ui/app.html")
@@ -123,6 +159,7 @@ func showWebWindowAt(title, view string, data any, width, height int, corner boo
 		procCoInitializeEx.Call(0, 2) // COINIT_APARTMENTTHREADED
 		scale := dpiScale()
 		pw, ph := int(float64(width)*scale), int(float64(height)*scale)
+		os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", webviewArgs)
 		w := webview2.NewWithOptions(webview2.WebViewOptions{
 			DataPath:      appFile("webview2"),
 			AutoFocus:     true,

@@ -185,6 +185,7 @@ func main() {
 	if !dev {
 		cleanupUpdate()
 	}
+	trimWebViewData()
 	if afterUpdate {
 		log.Printf("mis à jour : version %s", version)
 	}
