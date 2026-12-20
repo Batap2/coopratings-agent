@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Artifact configuration of the SignPath project (copy it into SignPath:
+  project > Artifact configurations). The artifact is the zip that
+  actions/upload-artifact makes of the exe (.github/workflows/release.yml).
+  SignPath signs the exe only if its metadata carry the product name and the
+  release version, passed by the workflow as "version" (e.g. 0.1.9.0).
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="CoopRatings-Agent.exe" product-name="CoopRatings Agent" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

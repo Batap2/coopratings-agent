@@ -1,5 +1,10 @@
-# Builds the exe on every "v*" tag (e.g. v1.0.0) and publishes it with its
-# SHA-256 checksum, so the downloaded exe can be matched to this repo's code.
+# Builds the exe on every "v*" tag (e.g. v1.0.0), has it signed by SignPath
+# (see CODE_SIGNING_POLICY.md) and publishes it with its SHA-256 checksum, so
+# the downloaded exe can be matched to this repo's code.
+#
+# Signing is on once the repository has the variable SIGNPATH_ORGANIZATION_ID
+# and the secret SIGNPATH_API_TOKEN (Settings > Secrets and variables >
+# Actions). Without them the exe is published unsigned, as before.
 name: release
 
 on:
@@ -8,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # SignPath fetches the exe to sign from the workflow artifacts
 
 jobs:
   build:
@@ -17,21 +23,64 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Ressources Windows (icône, nom, manifeste)
+      - name: Version
+        id: version
         shell: pwsh
         run: |
           $v = "${{ github.ref_name }}".TrimStart("v")
+          "v=$v" >> $env:GITHUB_OUTPUT
+          # Four numbers in the exe's metadata: the text and the binary
+          # versions are then the same, whichever one SignPath checks.
+          "file=$v.0" >> $env:GITHUB_OUTPUT
+      - name: Ressources Windows (icône, nom, manifeste)
+        shell: pwsh
+        run: |
           go run . --write-icon assets/icon.ico
           # "-icon=…" between quotes: PowerShell would split it at the dot
           # ("-icon=assets/icon" then ".ico").
-          go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0 -64 "-icon=assets/icon.ico" -o rsrc_windows_amd64.syso -product-version $v -file-version $v versioninfo.json
+          go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0 -64 "-icon=assets/icon.ico" -o rsrc_windows_amd64.syso -product-version ${{ steps.version.outputs.file }} -file-version ${{ steps.version.outputs.file }} -propagate-ver-strings versioninfo.json
       - name: Tests
         run: go test ./...
       - name: Compilation
         shell: pwsh
+        run: go build -trimpath -ldflags "-H windowsgui -s -w -X main.version=${{ steps.version.outputs.v }}" -o CoopRatings-Agent.exe .
+
+      - name: Exe à signer
+        id: unsigned
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: CoopRatings-Agent-unsigned
+          path: CoopRatings-Agent.exe
+          if-no-files-found: error
+      - name: Signature (SignPath)
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'coopratings-agent' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          # Every release is approved by hand on SignPath: one hour to do it.
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+          # Checked against the exe's metadata (.signpath/artifact-configuration.xml).
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.file) }}
+      - name: Vérification de la signature
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
         run: |
-          $v = "${{ github.ref_name }}".TrimStart("v")
-          go build -trimpath -ldflags "-H windowsgui -s -w -X main.version=$v" -o CoopRatings-Agent.exe .
+          $sig = Get-AuthenticodeSignature signed/CoopRatings-Agent.exe
+          if ($sig.Status -ne "Valid") { throw "Signature invalide : $($sig.Status) $($sig.StatusMessage)" }
+          "Signé par : $($sig.SignerCertificate.Subject)"
+          Move-Item -Force signed/CoopRatings-Agent.exe CoopRatings-Agent.exe
+
+      - name: Empreinte SHA-256
+        shell: pwsh
+        run: |
           (Get-FileHash CoopRatings-Agent.exe -Algorithm SHA256).Hash | Out-File -Encoding ascii CoopRatings-Agent.exe.sha256
           Get-Content CoopRatings-Agent.exe.sha256
       - name: Publication
@@ -40,3 +89,6 @@ jobs:
           files: |
             CoopRatings-Agent.exe
             CoopRatings-Agent.exe.sha256
+          append_body: true
+          body: |
+            [Code signing policy](https://github.com/Batap2/coopratings-agent/blob/main/CODE_SIGNING_POLICY.md)

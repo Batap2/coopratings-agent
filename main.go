@@ -184,6 +184,10 @@ func main() {
 	defer windows.CloseHandle(mutex)
 	if !dev {
 		cleanupUpdate()
+		// Before any window, which needs this DLL (see webviewdll.go).
+		if err := writeWebViewLoader(appDir); err != nil {
+			log.Printf("%s : %v", webviewLoaderName, err)
+		}
 	}
 	trimWebViewData()
 	if afterUpdate {

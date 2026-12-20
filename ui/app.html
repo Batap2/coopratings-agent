@@ -88,6 +88,8 @@ button.ghost:hover { color: var(--accent); }
 a, .link { color: var(--accent); text-decoration: none; cursor: pointer; font-weight: 600; }
 a:hover, .link:hover { text-decoration: underline; }
 .server { font-size: 11.5px; opacity: .8; margin-top: 6px; }
+/* What the app sends, shown before the first login (SignPath requirement, see CODE_SIGNING_POLICY.md). */
+.privacy { font-size: 11.5px; margin-bottom: 10px; }
 .spin { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: rot .7s linear infinite; }
 @keyframes rot { to { transform: rotate(360deg); } }
 
@@ -282,12 +284,14 @@ function viewLogin(d) {
             <div class="error" id="err"></div>
             <button class="btn primary full" id="go" type="submit">Se connecter</button>
         </form>
-        <div class="foot">Pas encore de compte ? <span class="link" id="reg">Créer un compte</span>
+        <div class="foot"><div class="privacy">Seuls le nom des jeux, le jour et la durée de vos parties sont envoyés. <span class="link" id="priv">Vie privée</span></div>
+            Pas encore de compte ? <span class="link" id="reg">Créer un compte</span>
             <div class="server">${esc(d.server.replace(/^https?:\/\//, ''))}</div></div>`);
     const login = $('#login'), pass = $('#pass'), err = $('#err'), btn = $('#go');
     (d.username ? pass : login).focus();
     $('#eye').onclick = () => { pass.type = pass.type === 'password' ? 'text' : 'password'; pass.focus(); };
     $('#reg').onclick = () => go('openURL', d.server + '/register');
+    $('#priv').onclick = () => go('openURL', 'https://github.com/Batap2/coopratings-agent#vie-privée');
     $('#f').onsubmit = async (e) => {
         e.preventDefault();
         err.classList.remove('on');
